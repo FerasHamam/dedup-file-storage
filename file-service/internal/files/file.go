@@ -1,4 +1,4 @@
-package model
+package files
 
 type File struct {
 	id          string

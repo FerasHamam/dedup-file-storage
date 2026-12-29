@@ -1,4 +1,4 @@
-package service
+package files
 
 import (
 	"context"
@@ -10,12 +10,9 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/jackc/pgx/v5/stdlib"
-
-	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/files/model"
-	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/files/repository"
 	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/storage"
 	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/storage/seaweedfs"
+	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 func TestUpload(t *testing.T) {
@@ -27,7 +24,7 @@ func TestUpload(t *testing.T) {
 
 	ctx := context.Background()
 	store := seaweedfs.NewSeaweedfs("http://127.0.0.1:8888", &http.Client{})
-	s := NewService(repository.NewRepository(db), store)
+	s := NewService(NewRepository(db), store)
 
 	content := "hello from the service"
 	file, err := s.Upload(ctx, "hello.txt", "text/plain", int64(len(content)), strings.NewReader(content))
@@ -36,7 +33,7 @@ func TestUpload(t *testing.T) {
 	}
 	t.Logf("id: %s", file.GetID())
 
-	if file.GetStatus() != model.DONE {
+	if file.GetStatus() != DONE {
 		t.Fatalf("Status is not done. status: %s", file.GetStatus())
 	}
 
@@ -65,7 +62,7 @@ func TestDelete(t *testing.T) {
 
 	ctx := context.Background()
 	store := seaweedfs.NewSeaweedfs("http://127.0.0.1:8888", &http.Client{})
-	service := NewService(repository.NewRepository(db), store)
+	service := NewService(NewRepository(db), store)
 
 	// 1. Upload
 	content := "hello from the service"
@@ -75,7 +72,7 @@ func TestDelete(t *testing.T) {
 	}
 	t.Logf("id: %s", file.GetID())
 
-	if file.GetStatus() != model.DONE {
+	if file.GetStatus() != DONE {
 		t.Fatalf("Status is not done. status: %s", file.GetStatus())
 	}
 
@@ -90,7 +87,7 @@ func TestDelete(t *testing.T) {
 	}
 
 	// 4. Delete again
-	if _, err := service.Delete(ctx, file.GetID()); !errors.Is(err, repository.ErrFileNotFound) {
+	if _, err := service.Delete(ctx, file.GetID()); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("second delete: got %v, want ErrFileNotFound", err)
 	}
 

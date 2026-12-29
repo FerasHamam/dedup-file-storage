@@ -7,8 +7,6 @@ import (
 	"os"
 
 	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/files"
-	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/files/repository"
-	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/files/service"
 	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/health"
 	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/storage/seaweedfs"
 
@@ -37,8 +35,8 @@ func main() {
 		log.Fatal("SEAWEED URL is not set")
 	}
 	var seaweedStore *seaweedfs.Seaweedfs = seaweedfs.NewSeaweedfs(seaweedURL, &http.Client{})
-	var repo *repository.Repository = repository.NewRepository(db)
-	var service *service.Service = service.NewService(repo, seaweedStore)
+	var repo *files.Repository = files.NewRepository(db)
+	var service *files.Service = files.NewService(repo, seaweedStore)
 	var filesHandler *files.Handler = files.NewHandler(service)
 	filesHandler.RegisterRoutes(mux)
 

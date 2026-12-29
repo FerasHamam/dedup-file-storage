@@ -4,23 +4,22 @@ import (
 	"log"
 	"net/http"
 
-	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/files/service"
 	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/web"
 )
 
 type Handler struct {
-	service *service.Service
+	service *Service
 }
 
-func NewHandler(service *service.Service) *Handler {
+func NewHandler(service *Service) *Handler {
 	return &Handler{service: service}
 }
 
 func (h *Handler) RegisterRoutes(mux *http.ServeMux) {
-	mux.HandleFunc("POST /files", h.upload)
+	mux.HandleFunc("POST /files", h.UploadFile)
 }
 
-func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
+func (h *Handler) UploadFile(w http.ResponseWriter, r *http.Request) {
 	name := r.URL.Query().Get("name")
 	contentType := r.Header.Get("Content-Type")
 	size := r.ContentLength // bytes
@@ -44,6 +43,6 @@ func (h *Handler) upload(w http.ResponseWriter, r *http.Request) {
 		web.WriteJson(w, http.StatusInternalServerError, map[string]string{"error": "Could not store the file"})
 		return
 	}
-	// 5. 201 with a fileResponse
+
 	web.WriteJson(w, http.StatusCreated, map[string]string{"id": file.GetID()})
 }

@@ -1,4 +1,4 @@
-package repository
+package files
 
 import (
 	"context"
@@ -7,8 +7,6 @@ import (
 	"testing"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
-
-	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/files/model"
 )
 
 func TestRepository(t *testing.T) {
@@ -21,7 +19,7 @@ func TestRepository(t *testing.T) {
 	repo := NewRepository(db)
 
 	// CREATE
-	created, err := repo.CreateFile(ctx, model.NewFile("cat.png", "image/png", 1000, model.SEAWEEDFS))
+	created, err := repo.InsertFile(ctx, NewFile("cat.png", "image/png", 1000, SEAWEEDFS))
 	if err != nil {
 		t.Fatalf("create: %v", err)
 	}
@@ -41,11 +39,11 @@ func TestRepository(t *testing.T) {
 	}
 
 	// UPDATE
-	updated, err := repo.UpdateFileStatus(ctx, retrieved, model.DONE)
+	updated, err := repo.UpdateFileStatus(ctx, retrieved, DONE)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	if updated.GetStatus() != model.DONE {
+	if updated.GetStatus() != DONE {
 		t.Fatalf("returned file has status %s, want DONE", updated.GetStatus())
 	}
 
@@ -53,7 +51,7 @@ func TestRepository(t *testing.T) {
 	if err != nil {
 		t.Fatalf("2: Select(GetFileByID): %v", err)
 	}
-	if retrieved_after_update.GetStatus() != model.DONE {
+	if retrieved_after_update.GetStatus() != DONE {
 		t.Fatalf("File did not get updated!")
 	}
 
