@@ -1,4 +1,4 @@
-package files
+package repository
 
 import (
 	"context"
@@ -41,9 +41,12 @@ func TestRepository(t *testing.T) {
 	}
 
 	// UPDATE
-	err = repo.UpdateFileStatus(ctx, retrieved, model.DONE)
+	updated, err := repo.UpdateFileStatus(ctx, retrieved, model.DONE)
 	if err != nil {
 		t.Fatalf("Update: %v", err)
+	}
+	if updated.GetStatus() != model.DONE {
+		t.Fatalf("returned file has status %s, want DONE", updated.GetStatus())
 	}
 
 	retrieved_after_update, err := repo.GetFileByID(ctx, retrieved.GetID())

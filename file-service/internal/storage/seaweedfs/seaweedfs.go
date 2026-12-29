@@ -6,7 +6,7 @@ import (
 	"io"
 	"net/http"
 
-	storage "github.com/FerasHamam/hybrid-file-storage/file-service/internal/storage/interfaces"
+	storage "github.com/FerasHamam/hybrid-file-storage/file-service/internal/storage"
 )
 
 type Seaweedfs struct {

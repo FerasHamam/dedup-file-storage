@@ -1,4 +1,4 @@
-package files
+package repository
 
 import (
 	"context"
@@ -73,18 +73,19 @@ func (r *Repository) CreateFile(ctx context.Context, file *model.File) (*model.F
 	return createdFile, nil
 }
 
-func (r *Repository) UpdateFileStatus(ctx context.Context, file *model.File, status model.Status) error {
-	var query = `UPDATE FILE SET STATUS = $1, UPDATED_AT = now()  WHERE ID = $2`
-	res, err := r.db.ExecContext(ctx, query, status, file.GetID())
+func (r *Repository) UpdateFileStatus(ctx context.Context, file *model.File, status model.Status) (*model.File, error) {
+	var query = `UPDATE FILE SET STATUS = $1, UPDATED_AT = now() WHERE ID = $2 RETURNING UPDATED_AT`
+
+	var updatedAt string
+	err := r.db.QueryRowContext(ctx, query, status, file.GetID()).Scan(&updatedAt)
 	if err != nil {
-		return fmt.Errorf("%w : %w", ErrFailedToUpdateFile, err)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, fmt.Errorf("%w: id %s", ErrFileNotFound, file.GetID())
+		}
+		return nil, fmt.Errorf("%w : %w", ErrFailedToUpdateFile, err)
 	}
-	rows, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if rows == 0 {
-		return fmt.Errorf("%w: id %s", ErrFileNotFound, file.GetID())
-	}
-	return nil
+	updatedFile := model.RestoreFile(file.GetID(), file.GetName(), file.GetSize(),
+		file.GetContentType(), file.GetCreatedAt(), updatedAt,
+		file.GetStorageType(), status)
+	return updatedFile, nil
 }
