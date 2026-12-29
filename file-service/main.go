@@ -22,6 +22,6 @@ func main() {
 	healthHandler := health.NewHandler("1.0.0", db)
 	healthHandler.RegisterRoutes(mux)
 
-	log.Println("listening on 127.0.0.1:8080")
-	log.Fatal(http.ListenAndServe("127.0.0.1:8080", mux))
+	log.Println("listening on 127.0.0.1:2020")
+	log.Fatal(http.ListenAndServe("127.0.0.1:2020", mux))
 }
