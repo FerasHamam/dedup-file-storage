@@ -66,6 +66,28 @@ services:
         seaweed-volume:
           condition: service_healthy
 
+  file-service:
+    build: ./file-service
+    environment:
+      - LISTEN_ADDR=0.0.0.0:2020
+      - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/files
+      - SEAWEED_FILER_URL=http://seaweed-filer:8888
+      - CLEANUP_INTERVAL=30s
+    ports:
+      - "127.0.0.1:2020:2020"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:2020/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 30s
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seaweed-filer:
+        condition: service_healthy
+    restart: unless-stopped
+
 volumes:
   postgres_data:
   seaweed_master_data:

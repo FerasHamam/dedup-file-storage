@@ -1,10 +1,12 @@
 package main
 
 import (
+	"context"
 	"database/sql"
 	"log"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/FerasHamam/dedup-file-storage/file-service/internal/files"
 	"github.com/FerasHamam/dedup-file-storage/file-service/internal/health"
@@ -30,7 +32,7 @@ func main() {
 	healthHandler.RegisterRoutes(mux)
 
 	// files
-	var seaweedURL string = os.Getenv("SEAWEED_URL")
+	var seaweedURL string = os.Getenv("SEAWEED_FILER_URL")
 	if seaweedURL == "" {
 		log.Fatal("SEAWEED URL is not set")
 	}
@@ -40,7 +42,21 @@ func main() {
 	var filesHandler *files.Handler = files.NewHandler(service)
 	filesHandler.RegisterRoutes(mux)
 
+	// cleanup job
+	cleanupInterval := 5 * time.Minute
+	if value := os.Getenv("CLEANUP_INTERVAL"); value != "" {
+		cleanupInterval, err = time.ParseDuration(value)
+		if err != nil || cleanupInterval <= 0 {
+			log.Fatalf("CLEANUP_INTERVAL must be a duration like 5m or 30s, got %q", value)
+		}
+	}
+	go service.RunCleanup(context.Background(), cleanupInterval)
+
 	// Server
-	log.Println("listening on 127.0.0.1:2020")
-	log.Fatal(http.ListenAndServe("127.0.0.1:2020", mux))
+	addr := os.Getenv("LISTEN_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:2020"
+	}
+	log.Printf("listening on %s", addr)
+	log.Fatal(http.ListenAndServe(addr, mux))
 }

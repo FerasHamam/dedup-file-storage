@@ -58,9 +58,9 @@ func TestGetUnknown(t *testing.T) {
 
 func newTestStore(t *testing.T) *Seaweedfs {
 	t.Helper()
-	url := os.Getenv("SEAWEED_URL")
+	url := os.Getenv("SEAWEED_FILER_URL")
 	if url == "" {
-		t.Fatal("SEAWEED_URL is not set, load it with: set -a; source ../.env; set +a")
+		t.Fatal("SEAWEED_FILER_URL is not set, load it with: set -a; source ../.env; set +a")
 	}
 	return NewSeaweedfs(url, &http.Client{})
 }

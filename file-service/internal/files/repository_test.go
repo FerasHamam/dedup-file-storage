@@ -108,29 +108,41 @@ func TestUpdateFileStatusNotFound(t *testing.T) {
 	}
 }
 
-func TestContent(t *testing.T) {
+func TestContentInUse(t *testing.T) {
 	ctx := context.Background()
 	repo := NewRepository(newTestDB(t))
-
-	exists, err := repo.ContentExists(ctx, uniqueText(t))
-	if err != nil {
-		t.Fatalf("exists: %v", err)
-	}
-	if exists {
-		t.Fatal("an unknown content must not exist")
-	}
-
 	hash := insertTestContent(t, repo, 1000)
-	exists, err = repo.ContentExists(ctx, hash)
+
+	check := func(when string, want bool) {
+		t.Helper()
+		got, err := repo.ContentInUse(ctx, hash)
+		if err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if got != want {
+			t.Fatalf("%s: got %v, want %v", when, got, want)
+		}
+	}
+
+	check("without a file", false)
+	file, err := repo.InsertFile(ctx, NewFile("cat.png", hash, "image/png", 1000, SEAWEEDFS))
 	if err != nil {
-		t.Fatalf("exists: %v", err)
+		t.Fatalf("insert file: %v", err)
 	}
-	if !exists {
-		t.Fatal("the inserted content must exist")
+	check("with a file", true)
+	// the cleanup job hasn't removed this row yet, so the bytes are still there
+	if _, err := repo.UpdateFileStatus(ctx, file, DELETED); err != nil {
+		t.Fatalf("update: %v", err)
 	}
+	check("with a file that is marked as deleted", true)
+}
+
+func TestInsertContentTwice(t *testing.T) {
+	repo := NewRepository(newTestDB(t))
+	hash := insertTestContent(t, repo, 1000)
 
 	// the same content again is not an error, and doesn't add a second row
-	if err := repo.InsertContent(ctx, hash, 1000); err != nil {
+	if err := repo.InsertContent(context.Background(), hash, 1000); err != nil {
 		t.Fatalf("second insert: %v", err)
 	}
 	if count := countContents(t, repo.db, hash); count != 1 {

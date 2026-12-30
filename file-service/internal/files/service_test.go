@@ -110,6 +110,10 @@ func TestUploadSameContentAtTheSameTime(t *testing.T) {
 			t.Fatalf("upload %d: %v", i, err)
 		}
 	}
+	// the first one stores the bytes, and the others wait for it and then find them
+	if puts := s.store.puts.Load(); puts != 1 {
+		t.Fatalf("the bytes were stored %d times, want 1", puts)
+	}
 	if count := countContents(t, s.db, hashOf(text)); count != 1 {
 		t.Fatalf("got %d contents, want 1", count)
 	}

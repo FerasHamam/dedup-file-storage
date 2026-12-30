@@ -39,11 +39,12 @@ func newTestDB(t *testing.T) *sql.DB {
 	return db
 }
 
-// testStore is the real SeaweedFS, but it counts the calls to Put and can be told to fail.
+// testStore is the real SeaweedFS, but it counts the calls to Put, and a test can replace Put's result and Delete.
 type testStore struct {
 	storage.Storage
-	puts   atomic.Int32
-	putErr error
+	puts     atomic.Int32
+	putErr   error
+	onDelete func(ctx context.Context, id string) error
 }
 
 func (s *testStore) Put(ctx context.Context, id string, r io.Reader, size int64) error {
@@ -52,6 +53,13 @@ func (s *testStore) Put(ctx context.Context, id string, r io.Reader, size int64)
 		return s.putErr
 	}
 	return s.Storage.Put(ctx, id, r, size)
+}
+
+func (s *testStore) Delete(ctx context.Context, id string) error {
+	if s.onDelete != nil {
+		return s.onDelete(ctx, id)
+	}
+	return s.Storage.Delete(ctx, id)
 }
 
 // testService holds everything that a service test needs.
@@ -64,7 +72,7 @@ type testService struct {
 func newTestService(t *testing.T) *testService {
 	t.Helper()
 	db := newTestDB(t)
-	store := &testStore{Storage: seaweedfs.NewSeaweedfs(env(t, "SEAWEED_URL"), &http.Client{})}
+	store := &testStore{Storage: seaweedfs.NewSeaweedfs(env(t, "SEAWEED_FILER_URL"), &http.Client{})}
 	return &testService{Service: NewService(NewRepository(db), store), db: db, store: store}
 }
 

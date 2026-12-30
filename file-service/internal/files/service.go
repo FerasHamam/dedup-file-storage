@@ -41,22 +41,24 @@ func (s *Service) Upload(ctx context.Context, name string, contentType string, s
 	}
 	defer removeTemp(osFile)
 
-	exists, err := s.repo.ContentExists(ctx, hash)
-	if err != nil {
-		return nil, fmt.Errorf("(File Service) Upload -> %w", err)
-	}
-
-	if !exists {
-		if err = s.store.Put(ctx, hash, osFile, size); err != nil {
-			return nil, fmt.Errorf("(File Service) Upload -> %w", err)
+	// the cleanup job takes the same lock, so it can't remove the bytes while we rely on them
+	var createdFile *File
+	err = s.repo.WithContentLock(ctx, hash, func() error {
+		stored, err := s.repo.ContentInUse(ctx, hash)
+		if err != nil {
+			return err
 		}
-		if err = s.repo.InsertContent(ctx, hash, size); err != nil {
-			return nil, fmt.Errorf("(File Service) Upload -> %w", err)
+		if !stored {
+			if err := s.store.Put(ctx, hash, osFile, size); err != nil {
+				return err
+			}
+			if err := s.repo.InsertContent(ctx, hash, size); err != nil {
+				return err
+			}
 		}
-	}
-
-	file := NewFile(name, hash, contentType, size, SEAWEEDFS)
-	createdFile, err := s.repo.InsertFile(ctx, file)
+		createdFile, err = s.repo.InsertFile(ctx, NewFile(name, hash, contentType, size, SEAWEEDFS))
+		return err
+	})
 	if err != nil {
 		return nil, fmt.Errorf("(File Service) Upload -> %w", err)
 	}

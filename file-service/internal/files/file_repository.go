@@ -95,3 +95,12 @@ func (r *Repository) UpdateFileStatus(ctx context.Context, file *File, status St
 		file.GetStorageType(), status)
 	return updatedFile, nil
 }
+
+// RemoveDeletedFiles removes the files that users have deleted, and returns how many.
+func (r *Repository) RemoveDeletedFiles(ctx context.Context) (int64, error) {
+	res, err := r.db.ExecContext(ctx, "DELETE FROM FILE WHERE STATUS = $1", DELETED)
+	if err != nil {
+		return 0, fmt.Errorf("remove deleted files: %w", err)
+	}
+	return res.RowsAffected()
+}
