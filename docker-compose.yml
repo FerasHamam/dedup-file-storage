@@ -72,7 +72,7 @@ services:
       - LISTEN_ADDR=0.0.0.0:2020
       - DATABASE_URL=postgres://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/files
       - SEAWEED_FILER_URL=http://seaweed-filer:8888
-      - CLEANUP_INTERVAL=30s
+      - CLEANUP_INTERVAL=${CLEANUP_INTERVAL:-5m}
     ports:
       - "127.0.0.1:2020:2020"
     healthcheck:
