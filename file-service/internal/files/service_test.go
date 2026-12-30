@@ -2,151 +2,223 @@ package files
 
 import (
 	"context"
-	"database/sql"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
-	"io"
-	"net/http"
-	"os"
 	"strings"
+	"sync"
 	"testing"
+	"testing/iotest"
 
 	"github.com/FerasHamam/dedup-file-storage/file-service/internal/storage"
-	"github.com/FerasHamam/dedup-file-storage/file-service/internal/storage/seaweedfs"
-	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
 func TestUpload(t *testing.T) {
-	db, err := sql.Open("pgx", os.Getenv("DATABASE_URL"))
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
+	s := newTestService(t)
+	text := uniqueText(t)
 
-	ctx := context.Background()
-	store := seaweedfs.NewSeaweedfs("http://127.0.0.1:8888", &http.Client{})
-	s := NewService(NewRepository(db), store)
-
-	content := "hello from the service"
-	file, err := s.Upload(ctx, "hello.txt", "text/plain", int64(len(content)), strings.NewReader(content))
-	if err != nil {
-		t.Fatalf("upload: %v", err)
-	}
-	t.Logf("id: %s", file.GetID())
+	file := s.upload(t, "hello.txt", text)
 
 	if file.GetStatus() != DONE {
-		t.Fatalf("Status is not done. status: %s", file.GetStatus())
+		t.Fatalf("status is %s, want DONE", file.GetStatus())
+	}
+	if file.GetName() != "hello.txt" || file.GetContentType() != "text/plain" || file.GetSize() != int64(len(text)) {
+		t.Fatalf("wrong values: %+v", *file)
 	}
 
-	body, err := store.Get(ctx, file.GetID())
+	info, err := s.GetInfo(context.Background(), file.GetID())
 	if err != nil {
-		t.Fatalf("Storage Get: %v", err)
+		t.Fatalf("info: %v", err)
 	}
-	defer body.Close()
-	data, err := io.ReadAll(body)
-	if err != nil {
-		t.Fatalf("Error reading body: %v", err)
+	if *info != *file {
+		t.Fatalf("info %+v\nwant %+v", *info, *file)
+	}
+	if got := s.download(t, file.GetID()); got != text {
+		t.Fatalf("got %q, want %q", got, text)
+	}
+}
+
+func TestUploadSameContentTwice(t *testing.T) {
+	s := newTestService(t)
+	text := uniqueText(t)
+
+	cat := s.upload(t, "cat.png", text)
+	dog := s.upload(t, "dog.png", text)
+
+	if cat.GetID() == dog.GetID() {
+		t.Fatal("two uploads must have two ids")
+	}
+	if cat.GetHash() != dog.GetHash() {
+		t.Fatalf("same content, different hashes: %s and %s", cat.GetHash(), dog.GetHash())
+	}
+	if puts := s.store.puts.Load(); puts != 1 {
+		t.Fatalf("the bytes were stored %d times, want 1", puts)
+	}
+	if count := countContents(t, s.db, cat.GetHash()); count != 1 {
+		t.Fatalf("got %d contents, want 1", count)
 	}
 
-	if string(data) != content {
-		t.Fatalf("got %q, want %q", data, content)
+	// deleting one file must not damage the other
+	if _, err := s.Delete(context.Background(), cat.GetID()); err != nil {
+		t.Fatalf("delete: %v", err)
 	}
-	t.Logf("Uploaded content: %q, original content: %q", string(data), content)
+	if got := s.download(t, dog.GetID()); got != text {
+		t.Fatalf("got %q, want %q", got, text)
+	}
+}
+
+func TestUploadDifferentContent(t *testing.T) {
+	s := newTestService(t)
+	text1, text2 := uniqueText(t), uniqueText(t)
+
+	// the same name on purpose: only the content counts
+	file1 := s.upload(t, "same.txt", text1)
+	file2 := s.upload(t, "same.txt", text2)
+
+	if file1.GetHash() == file2.GetHash() {
+		t.Fatal("different contents must have different hashes")
+	}
+	if got := s.download(t, file1.GetID()); got != text1 {
+		t.Fatalf("first file: got %q, want %q", got, text1)
+	}
+	if got := s.download(t, file2.GetID()); got != text2 {
+		t.Fatalf("second file: got %q, want %q", got, text2)
+	}
+}
+
+func TestUploadSameContentAtTheSameTime(t *testing.T) {
+	const uploads = 10
+	s := newTestService(t)
+	text := uniqueText(t)
+	s.removeLater(t, hashOf(text))
+
+	files := make([]*File, uploads)
+	errs := make([]error, uploads)
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for i := range uploads {
+		wg.Go(func() {
+			<-start // wait, so that all of them begin together
+			files[i], errs[i] = s.Upload(context.Background(), "cat.png", "text/plain", int64(len(text)), strings.NewReader(text))
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("upload %d: %v", i, err)
+		}
+	}
+	if count := countContents(t, s.db, hashOf(text)); count != 1 {
+		t.Fatalf("got %d contents, want 1", count)
+	}
+	for _, file := range files {
+		if got := s.download(t, file.GetID()); got != text {
+			t.Fatalf("got %q, want %q", got, text)
+		}
+	}
+}
+
+func TestUploadWhenStorageFails(t *testing.T) {
+	s := newTestService(t)
+	text := uniqueText(t)
+	s.store.putErr = storage.ErrStorageUnavailable
+
+	_, err := s.Upload(context.Background(), "cat.png", "text/plain", int64(len(text)), strings.NewReader(text))
+	if !errors.Is(err, storage.ErrStorageUnavailable) {
+		t.Fatalf("got %v, want ErrStorageUnavailable", err)
+	}
+	// a content row would say that the bytes are there, and they aren't
+	if count := countContents(t, s.db, hashOf(text)); count != 0 {
+		t.Fatalf("got %d contents, want 0", count)
+	}
+
+	// when the storage is back, the same upload works
+	s.store.putErr = nil
+	file := s.upload(t, "cat.png", text)
+	if got := s.download(t, file.GetID()); got != text {
+		t.Fatalf("got %q, want %q", got, text)
+	}
+}
+
+func TestUploadWhenClientDisconnects(t *testing.T) {
+	s := newTestService(t)
+	broken := errors.New("connection lost")
+
+	_, err := s.Upload(context.Background(), "cat.png", "text/plain", 100, iotest.ErrReader(broken))
+	if !errors.Is(err, broken) {
+		t.Fatalf("got %v, want %v", err, broken)
+	}
+	if puts := s.store.puts.Load(); puts != 0 {
+		t.Fatalf("the storage was called %d times, want 0", puts)
+	}
 }
 
 func TestDelete(t *testing.T) {
-	db, err := sql.Open("pgx", os.Getenv("DATABASE_URL"))
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-	t.Cleanup(func() { db.Close() })
-
 	ctx := context.Background()
-	store := seaweedfs.NewSeaweedfs(os.Getenv("SEAWEED_URL"), &http.Client{})
-	service := NewService(NewRepository(db), store)
+	s := newTestService(t)
+	file := s.upload(t, "hello.txt", uniqueText(t))
 
-	// 1. Upload
-	content := "Test Delete"
-	file, err := service.Upload(ctx, "hello.txt", "text/plain", int64(len(content)), strings.NewReader(content))
+	deleted, err := s.Delete(ctx, file.GetID())
 	if err != nil {
-		t.Fatalf("upload: %v", err)
+		t.Fatalf("delete: %v", err)
 	}
-	t.Logf("id: %s", file.GetID())
-
-	if file.GetStatus() != DONE {
-		t.Fatalf("Status is not done. status: %s", file.GetStatus())
+	if deleted.GetStatus() != DELETED {
+		t.Fatalf("status is %s, want DELETED", deleted.GetStatus())
 	}
 
-	// 2. Delete
-	if _, err := service.Delete(ctx, file.GetID()); err != nil {
-		t.Fatalf("Service Detele failed: %v", err)
+	if _, err := s.GetInfo(ctx, file.GetID()); !errors.Is(err, ErrFileNotFound) {
+		t.Fatalf("info after delete: got %v, want ErrFileNotFound", err)
 	}
-
-	// 3. Get
-	if _, err := store.Get(ctx, file.GetID()); !errors.Is(err, storage.ErrNotFound) {
-		t.Fatalf("get after delete: got %v, want ErrNotFound", err)
+	if _, _, err := s.Download(ctx, file.GetID()); !errors.Is(err, ErrFileNotFound) {
+		t.Fatalf("download after delete: got %v, want ErrFileNotFound", err)
 	}
-
-	// 4. Delete again
-	if _, err := service.Delete(ctx, file.GetID()); !errors.Is(err, ErrFileNotFound) {
+	if _, err := s.Delete(ctx, file.GetID()); !errors.Is(err, ErrFileNotFound) {
 		t.Fatalf("second delete: got %v, want ErrFileNotFound", err)
 	}
-
 }
 
-func TestDownload(t *testing.T) {
-	db, err := sql.Open("pgx", os.Getenv("DATABASE_URL"))
-	if err != nil {
-		t.Fatalf("open database: %v", err)
+func TestUploadAgainAfterDelete(t *testing.T) {
+	s := newTestService(t)
+	text := uniqueText(t)
+	first := s.upload(t, "cat.png", text)
+	if _, err := s.Delete(context.Background(), first.GetID()); err != nil {
+		t.Fatalf("delete: %v", err)
 	}
-	t.Cleanup(func() { db.Close() })
 
+	second := s.upload(t, "cat.png", text)
+	if got := s.download(t, second.GetID()); got != text {
+		t.Fatalf("got %q, want %q", got, text)
+	}
+}
+
+func TestFileThatIsNotReady(t *testing.T) {
 	ctx := context.Background()
-	store := seaweedfs.NewSeaweedfs(os.Getenv("SEAWEED_URL"), &http.Client{})
-	service := NewService(NewRepository(db), store)
+	s := newTestService(t)
 
-	// 1. Upload
-	content := "Test Download"
-	file, err := service.Upload(ctx, "hello.txt", "text/plain", int64(len(content)), strings.NewReader(content))
-	if err != nil {
-		t.Fatalf("upload: %v", err)
+	tests := map[Status]error{
+		IN_PROGRESS: ErrFileNotReady,
+		FAILED:      ErrFileFailed,
 	}
-	t.Logf("id: %s", file.GetID())
-
-	if file.GetStatus() != DONE {
-		t.Fatalf("Status is not done. status: %s", file.GetStatus())
+	for status, want := range tests {
+		t.Run(string(status), func(t *testing.T) {
+			file := s.upload(t, "cat.png", uniqueText(t))
+			if _, err := s.repo.UpdateFileStatus(ctx, file, status); err != nil {
+				t.Fatalf("update: %v", err)
+			}
+			if _, _, err := s.Download(ctx, file.GetID()); !errors.Is(err, want) {
+				t.Fatalf("download: got %v, want %v", err, want)
+			}
+			if _, err := s.Delete(ctx, file.GetID()); !errors.Is(err, want) {
+				t.Fatalf("delete: got %v, want %v", err, want)
+			}
+		})
 	}
+}
 
-	file, body, err := service.Download(ctx, file.GetID())
-	if err != nil {
-		t.Fatalf("Download failed:")
-	}
-	defer body.Close()
-
-	downloadedContentByets, err := io.ReadAll(body)
-	if err != nil {
-		t.Fatalf("Reading the file bytes failed, id: %v", file.GetID())
-	}
-
-	downloadedContent := string(downloadedContentByets)
-	if downloadedContent != content {
-		t.Fatalf("Mismatch between the downloaded content: %v and the original content %v", downloadedContent, content)
-	}
-
-	t.Logf("file id: %v, original content: %v, downloaded content: %v", file.GetID(), content, downloadedContent)
-
-	_, err = service.Delete(ctx, file.GetID())
-	if err != nil {
-		t.Fatalf("Deleting file: %v failed", file.GetID())
-	}
-
-	_, _, err = service.Download(ctx, file.GetID())
-	if err == nil {
-		t.Fatalf("Test Failed downloading already deleted file.")
-	}
-
-	if !errors.Is(err, ErrFileNotFound) {
-		t.Fatalf("Expecting ErrFileNotFound err got %v", err)
-	}
-
-	t.Logf("Test Log: %v", err)
+// hashOf calculates the hash without spool, to check spool's work.
+func hashOf(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
 }

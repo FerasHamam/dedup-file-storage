@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
-	"time"
 
 	storage "github.com/FerasHamam/dedup-file-storage/file-service/internal/storage"
 )
@@ -37,26 +35,33 @@ func (s *Service) checkIfFileIsReady(status Status, fileId string) error {
 }
 
 func (s *Service) Upload(ctx context.Context, name string, contentType string, size int64, content io.Reader) (*File, error) {
-	file := NewFile(name, contentType, size, SEAWEEDFS)
+	osFile, hash, size, err := spool(content)
+	if err != nil {
+		return nil, fmt.Errorf("(File Service) Upload -> %w", err)
+	}
+	defer removeTemp(osFile)
+
+	exists, err := s.repo.ContentExists(ctx, hash)
+	if err != nil {
+		return nil, fmt.Errorf("(File Service) Upload -> %w", err)
+	}
+
+	if !exists {
+		if err = s.store.Put(ctx, hash, osFile, size); err != nil {
+			return nil, fmt.Errorf("(File Service) Upload -> %w", err)
+		}
+		if err = s.repo.InsertContent(ctx, hash, size); err != nil {
+			return nil, fmt.Errorf("(File Service) Upload -> %w", err)
+		}
+	}
+
+	file := NewFile(name, hash, contentType, size, SEAWEEDFS)
 	createdFile, err := s.repo.InsertFile(ctx, file)
 	if err != nil {
 		return nil, fmt.Errorf("(File Service) Upload -> %w", err)
 	}
 
-	if err = s.store.Put(ctx, createdFile.GetID(), content, createdFile.GetSize()); err != nil {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if _, updateErr := s.repo.UpdateFileStatus(cleanupCtx, createdFile, FAILED); updateErr != nil {
-			log.Printf("(File Service) -> Upload -> Failed to mark file %s as failed status: %v", createdFile.GetID(), updateErr)
-		}
-		return nil, fmt.Errorf("(File Service) Upload -> %w", err)
-	}
-
-	doneFile, err := s.repo.UpdateFileStatus(ctx, createdFile, DONE)
-	if err != nil {
-		return nil, fmt.Errorf("(File Service) Upload -> Mark file as done -> %w", err)
-	}
-	return doneFile, nil
+	return createdFile, nil
 }
 
 func (s *Service) Delete(ctx context.Context, fileId string) (*File, error) {
@@ -72,14 +77,6 @@ func (s *Service) Delete(ctx context.Context, fileId string) (*File, error) {
 		return nil, fmt.Errorf("(File Service) Delete -> %w", err)
 	}
 
-	if err = s.store.Delete(ctx, deletedFile.GetID()); err != nil {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Second*5)
-		defer cancel()
-		if _, err := s.repo.UpdateFileStatus(cleanupCtx, file, FAILED); err != nil {
-			log.Printf("Cleanup failed for file id: %v", file.GetID())
-		}
-		return nil, fmt.Errorf("(File Service) Delete -> %w", err)
-	}
 	return deletedFile, nil
 }
 
@@ -89,7 +86,7 @@ func (s *Service) Download(ctx context.Context, fileId string) (*File, io.ReadCl
 		return nil, nil, fmt.Errorf("(File Service)  Download -> %w", err)
 	}
 
-	reader, err := s.store.Get(ctx, file.GetID())
+	reader, err := s.store.Get(ctx, file.GetHash())
 	if err != nil {
 		return nil, nil, fmt.Errorf("(File Service)  Download -> %w", err)
 	}

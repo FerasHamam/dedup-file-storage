@@ -2,6 +2,7 @@ package files
 
 type File struct {
 	id          string
+	hash        string
 	name        string
 	size        int64
 	contentType string
@@ -29,9 +30,10 @@ const (
 
 // Constructor
 
-func NewFile(name, contentType string, size int64, storageType StorageType) *File {
-	status := IN_PROGRESS
+func NewFile(name string, hash string, contentType string, size int64, storageType StorageType) *File {
+	status := DONE
 	return &File{
+		hash:        hash,
 		name:        name,
 		contentType: contentType,
 		size:        size,
@@ -41,6 +43,7 @@ func NewFile(name, contentType string, size int64, storageType StorageType) *Fil
 }
 
 func RestoreFile(id string,
+	hash string,
 	name string,
 	size int64,
 	contentType string,
@@ -57,6 +60,7 @@ func RestoreFile(id string,
 		updatedAt:   updatedAt,
 		storageType: storageType,
 		status:      status,
+		hash:        hash,
 	}
 }
 
@@ -92,4 +96,8 @@ func (f *File) GetCreatedAt() string {
 
 func (f *File) GetUpdatedAt() string {
 	return f.updatedAt
+}
+
+func (f *File) GetHash() string {
+	return f.hash
 }

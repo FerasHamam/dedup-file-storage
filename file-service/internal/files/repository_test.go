@@ -2,68 +2,138 @@ package files
 
 import (
 	"context"
-	"database/sql"
 	"errors"
-	"os"
 	"testing"
-
-	_ "github.com/jackc/pgx/v5/stdlib"
 )
 
-func TestRepository(t *testing.T) {
-	db, err := sql.Open("pgx", os.Getenv("DATABASE_URL"))
-	if err != nil {
-		t.Fatalf("open database: %v", err)
+// insertTestContent adds a content to point to, and removes it when the test ends.
+func insertTestContent(t *testing.T, repo *Repository, size int64) string {
+	t.Helper()
+	hash := uniqueText(t)
+	if err := repo.InsertContent(context.Background(), hash, size); err != nil {
+		t.Fatalf("insert content: %v", err)
 	}
+	t.Cleanup(func() { removeContent(t, repo.db, hash) })
+	return hash
+}
 
+func TestInsertAndGetFile(t *testing.T) {
 	ctx := context.Background()
-	repo := NewRepository(db)
+	repo := NewRepository(newTestDB(t))
+	hash := insertTestContent(t, repo, 1000)
 
-	// CREATE
-	created, err := repo.InsertFile(ctx, NewFile("cat.png", "image/png", 1000, SEAWEEDFS))
+	created, err := repo.InsertFile(ctx, NewFile("cat.png", hash, "image/png", 1000, SEAWEEDFS))
 	if err != nil {
-		t.Fatalf("create: %v", err)
+		t.Fatalf("insert: %v", err)
 	}
-	t.Logf("new id: %s", created.GetID())
+	if created.GetID() == "" {
+		t.Fatal("the new file has no id")
+	}
 
-	// SELECT
-	retrieved, err := repo.GetFileByID(ctx, created.GetID())
+	got, err := repo.GetFileByID(ctx, created.GetID())
 	if err != nil {
-		t.Fatalf("Select(GetFileByID): %v", err)
+		t.Fatalf("get: %v", err)
 	}
-	if retrieved.GetID() != created.GetID() {
-		t.Fatalf("Mismatch between createrd and selected IDs")
+	// * compares the whole structs, so every field must be the same
+	if *got != *created {
+		t.Fatalf("got  %+v\nwant %+v", *got, *created)
 	}
+	if got.GetName() != "cat.png" || got.GetHash() != hash || got.GetContentType() != "image/png" ||
+		got.GetSize() != 1000 || got.GetStorageType() != SEAWEEDFS || got.GetStatus() != DONE {
+		t.Fatalf("wrong values: %+v", *got)
+	}
+}
 
-	if retrieved.GetName() != created.GetName() {
-		t.Fatalf("Mismatch between createrd and selected Names")
-	}
+func TestInsertFileWithoutContent(t *testing.T) {
+	repo := NewRepository(newTestDB(t))
 
-	// UPDATE
-	updated, err := repo.UpdateFileStatus(ctx, retrieved, DONE)
+	_, err := repo.InsertFile(context.Background(), NewFile("cat.png", uniqueText(t), "image/png", 1000, SEAWEEDFS))
+	if !errors.Is(err, ErrFailedToInsertFile) {
+		t.Fatalf("got %v, want ErrFailedToInsertFile", err)
+	}
+}
+
+func TestGetFileByIDNotFound(t *testing.T) {
+	repo := NewRepository(newTestDB(t))
+
+	tests := map[string]string{
+		"unknown id": unknownID,
+		"not a uuid": "abc",
+		"empty id":   "",
+	}
+	for name, id := range tests {
+		t.Run(name, func(t *testing.T) {
+			if _, err := repo.GetFileByID(context.Background(), id); !errors.Is(err, ErrFileNotFound) {
+				t.Fatalf("got %v, want ErrFileNotFound", err)
+			}
+		})
+	}
+}
+
+func TestUpdateFileStatus(t *testing.T) {
+	ctx := context.Background()
+	repo := NewRepository(newTestDB(t))
+	hash := insertTestContent(t, repo, 1000)
+	created, err := repo.InsertFile(ctx, NewFile("cat.png", hash, "image/png", 1000, SEAWEEDFS))
 	if err != nil {
-		t.Fatalf("Update: %v", err)
-	}
-	if updated.GetStatus() != DONE {
-		t.Fatalf("returned file has status %s, want DONE", updated.GetStatus())
+		t.Fatalf("insert: %v", err)
 	}
 
-	retrieved_after_update, err := repo.GetFileByID(ctx, retrieved.GetID())
+	updated, err := repo.UpdateFileStatus(ctx, created, DELETED)
 	if err != nil {
-		t.Fatalf("2: Select(GetFileByID): %v", err)
+		t.Fatalf("update: %v", err)
 	}
-	if retrieved_after_update.GetStatus() != DONE {
-		t.Fatalf("File did not get updated!")
+	if updated.GetStatus() != DELETED {
+		t.Fatalf("returned status is %s, want DELETED", updated.GetStatus())
 	}
-
-	// SELECT with an id that isn't a UUID
-	if _, err := repo.GetFileByID(ctx, "abc"); !errors.Is(err, ErrFileNotFound) {
-		t.Fatalf("invalid id: got %v, want ErrFileNotFound", err)
+	if updated.GetUpdatedAt() == created.GetUpdatedAt() {
+		t.Fatal("UPDATED_AT did not change")
 	}
 
-	t.Cleanup(func() {
-		db.ExecContext(ctx, "DELETE FROM file WHERE id = $1", created.GetID())
-		db.Close()
-	})
+	saved, err := repo.GetFileByID(ctx, created.GetID())
+	if err != nil {
+		t.Fatalf("get: %v", err)
+	}
+	if *saved != *updated {
+		t.Fatalf("saved    %+v\nreturned %+v", *saved, *updated)
+	}
+}
 
+func TestUpdateFileStatusNotFound(t *testing.T) {
+	repo := NewRepository(newTestDB(t))
+	unknown := RestoreFile(unknownID, "hash", "cat.png", 1000, "image/png", "", "", SEAWEEDFS, DONE)
+
+	if _, err := repo.UpdateFileStatus(context.Background(), unknown, DELETED); !errors.Is(err, ErrFileNotFound) {
+		t.Fatalf("got %v, want ErrFileNotFound", err)
+	}
+}
+
+func TestContent(t *testing.T) {
+	ctx := context.Background()
+	repo := NewRepository(newTestDB(t))
+
+	exists, err := repo.ContentExists(ctx, uniqueText(t))
+	if err != nil {
+		t.Fatalf("exists: %v", err)
+	}
+	if exists {
+		t.Fatal("an unknown content must not exist")
+	}
+
+	hash := insertTestContent(t, repo, 1000)
+	exists, err = repo.ContentExists(ctx, hash)
+	if err != nil {
+		t.Fatalf("exists: %v", err)
+	}
+	if !exists {
+		t.Fatal("the inserted content must exist")
+	}
+
+	// the same content again is not an error, and doesn't add a second row
+	if err := repo.InsertContent(ctx, hash, 1000); err != nil {
+		t.Fatalf("second insert: %v", err)
+	}
+	if count := countContents(t, repo.db, hash); count != 1 {
+		t.Fatalf("got %d rows, want 1", count)
+	}
 }
