@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	storage "github.com/FerasHamam/hybrid-file-storage/file-service/internal/storage"
+	storage "github.com/FerasHamam/dedup-file-storage/file-service/internal/storage"
 )
 
 func TestGetPutDelete(t *testing.T) {

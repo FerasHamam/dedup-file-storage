@@ -6,9 +6,9 @@ import (
 	"net/http"
 	"os"
 
-	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/files"
-	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/health"
-	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/storage/seaweedfs"
+	"github.com/FerasHamam/dedup-file-storage/file-service/internal/files"
+	"github.com/FerasHamam/dedup-file-storage/file-service/internal/health"
+	"github.com/FerasHamam/dedup-file-storage/file-service/internal/storage/seaweedfs"
 
 	_ "github.com/jackc/pgx/v5/stdlib"
 )

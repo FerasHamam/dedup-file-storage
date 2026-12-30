@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"strconv"
 
-	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/web"
+	"github.com/FerasHamam/dedup-file-storage/file-service/internal/web"
 )
 
 type fileResponse struct {

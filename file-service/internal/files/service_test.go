@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/storage"
-	"github.com/FerasHamam/hybrid-file-storage/file-service/internal/storage/seaweedfs"
+	"github.com/FerasHamam/dedup-file-storage/file-service/internal/storage"
+	"github.com/FerasHamam/dedup-file-storage/file-service/internal/storage/seaweedfs"
 	_ "github.com/jackc/pgx/v5/stdlib"
 )
 

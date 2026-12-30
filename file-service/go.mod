@@ -1,4 +1,4 @@
-module github.com/FerasHamam/hybrid-file-storage/file-service
+module github.com/FerasHamam/dedup-file-storage/file-service
 
 go 1.27.5
 
