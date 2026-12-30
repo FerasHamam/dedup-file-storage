@@ -5,6 +5,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type Repository struct {
@@ -43,6 +45,12 @@ func (r *Repository) GetFileByID(ctx context.Context, id string) (*File, error) 
 	)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrFileNotFound
+		}
+
+		// 22P02: the id isn't a valid UUID, so no such file can exist
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == "22P02" {
 			return nil, ErrFileNotFound
 		}
 		return nil, err

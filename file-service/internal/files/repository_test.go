@@ -3,6 +3,7 @@ package files
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"os"
 	"testing"
 
@@ -53,6 +54,11 @@ func TestRepository(t *testing.T) {
 	}
 	if retrieved_after_update.GetStatus() != DONE {
 		t.Fatalf("File did not get updated!")
+	}
+
+	// SELECT with an id that isn't a UUID
+	if _, err := repo.GetFileByID(ctx, "abc"); !errors.Is(err, ErrFileNotFound) {
+		t.Fatalf("invalid id: got %v, want ErrFileNotFound", err)
 	}
 
 	t.Cleanup(func() {
